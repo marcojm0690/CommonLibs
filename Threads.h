@@ -307,17 +307,16 @@ class Thread {
 	within constraintNs of the start of each period (computationNs <= constraintNs <= periodNs).
 	For the radio threads one GSM frame (4.615 ms) is the natural period.
 
-	macOS: a Mach time-constraint thread. Unlike SCHED_FIFO this needs no privileges,
-	and it is what the audio/real-time threads use. Linux and others: not implemented
-	here (the radio drivers already ask for SCHED_FIFO themselves), so this does nothing.
-	Setting the environment variable OPENBTS_NO_REALTIME disables it.
+	A Mach time-constraint thread. Unlike SCHED_FIFO this needs no privileges, and it is
+	what the audio/real-time threads use. Setting the environment variable
+	OPENBTS_NO_REALTIME disables it.
 
 	@return true if the policy was applied.
 */
 bool setRealtimeThread(unsigned periodNs, unsigned computationNs, unsigned constraintNs);
 
-/** Thread priority for latency-sensitive but not periodic work (packet pumps).
-	macOS: QOS_CLASS_USER_INTERACTIVE. Elsewhere: nothing. */
+/** Thread priority for latency-sensitive but not periodic work (packet pumps):
+	QOS_CLASS_USER_INTERACTIVE. */
 void setInteractiveThread();
 
 

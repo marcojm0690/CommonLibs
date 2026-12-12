@@ -99,11 +99,11 @@ BitVectorTest_LDADD = libcommon.la $(SQLITE_LA)
 
 InterthreadTest_SOURCES = InterthreadTest.cpp
 InterthreadTest_LDADD = libcommon.la $(SQLITE_LA)
-InterthreadTest_LDFLAGS = -lpthread $(COREDUMPER_LIBS)
+InterthreadTest_LDFLAGS = -lpthread
 
 SocketsTest_SOURCES = SocketsTest.cpp
 SocketsTest_LDADD = libcommon.la $(SQLITE_LA)
-SocketsTest_LDFLAGS = -lpthread $(COREDUMPER_LIBS)
+SocketsTest_LDFLAGS = -lpthread
 
 TimevalTest_SOURCES = TimevalTest.cpp
 TimevalTest_LDADD = libcommon.la
@@ -118,10 +118,10 @@ ConfigurationTest_SOURCES = ConfigurationTest.cpp
 ConfigurationTest_LDADD = libcommon.la 	$(SQLITE_LA)
 
 SelfDetectTest_SOURCES = SelfDetectTest.cpp
-SelfDetectTest_LDADD = libcommon.la $(SQLITE_LA) $(COREDUMPER_LIBS)
+SelfDetectTest_LDADD = libcommon.la $(SQLITE_LA)
 
 UnixSignalTest_SOURCES = UnixSignalTest.cpp
-UnixSignalTest_LDADD = libcommon.la $(SQLITE_LA) $(COREDUMPER_LIBS)
+UnixSignalTest_LDADD = libcommon.la $(SQLITE_LA)
 
 # ReportingTest_SOURCES = ReportingTest.cpp
 # ReportingTest_LDADD = libcommon.la $(SQLITE_LA)

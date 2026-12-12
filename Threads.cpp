@@ -34,7 +34,6 @@
 #include <errno.h>
 #include <limits.h>
 #include <unistd.h>
-#if defined(__APPLE__)
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <stdint.h>
@@ -43,7 +42,6 @@
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
-#endif
 
 
 using namespace std;
@@ -51,13 +49,7 @@ using namespace std;
 int gMutexLogLevel = LOG_INFO;	// The mutexes cannot call gConfig or gGetLoggingLevel so we have to get the log level indirectly.
 
 #if !defined(gettid)
-# if defined(__linux__)
-#  define gettid() syscall(SYS_gettid)
-# elif defined(__APPLE__)
 inline long gettid() { uint64_t tid = 0; pthread_threadid_np(NULL, &tid); return (long)tid; }
-# else
-#  define gettid() 0L
-# endif
 #endif // !defined(gettid)
 
 #define LOCKLOG(level,fmt,...) \
@@ -142,7 +134,6 @@ bool Mutex::trylock(const char *file, unsigned line)
 bool Mutex::timedlock(int msecs) // Wait this long in milli-seconds.
 {
 	Timeval future(msecs);
-#if defined(__APPLE__)
 	// macOS lacks pthread_mutex_timedlock; emulate with trylock polling.
 	while (pthread_mutex_trylock(&mMutex) != 0) {
 		if (future.passed()) return false;
@@ -150,10 +141,6 @@ bool Mutex::timedlock(int msecs) // Wait this long in milli-seconds.
 		nanosleep(&ts, NULL);
 	}
 	return true;
-#else
-	struct timespec timeout = future.timespec();
-	return ETIMEDOUT != pthread_mutex_timedlock(&mMutex, &timeout);
-#endif
 }
 
 // There is a chance here that the mLockerFile&mLockerLine
@@ -364,7 +351,6 @@ void Thread::start2(void *(*task)(void*), void *arg, int stacksize)
 
 bool setRealtimeThread(unsigned periodNs, unsigned computationNs, unsigned constraintNs)
 {
-#if defined(__APPLE__)
 	if (getenv("OPENBTS_NO_REALTIME")) return false;
 	if (computationNs > constraintNs || constraintNs > periodNs || periodNs == 0) {
 		LOG(ALERT) << "invalid real-time thread parameters period=" << periodNs
@@ -388,15 +374,9 @@ bool setRealtimeThread(unsigned periodNs, unsigned computationNs, unsigned const
 	LOG(INFO) << "thread " << gettid() << " is real-time: period " << periodNs << " ns, computation "
 	          << computationNs << " ns, constraint " << constraintNs << " ns";
 	return true;
-#else
-	(void) periodNs; (void) computationNs; (void) constraintNs;
-	return false;
-#endif
 }
 
 void setInteractiveThread()
 {
-#if defined(__APPLE__)
 	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-#endif
 }

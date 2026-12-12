@@ -70,7 +70,9 @@ class ThreadTest {
 	void start( void*(*task)(void*), void *arg) {
 		assert(mThread==((pthread_t)0));
 		int res;
-		res = pthread_attr_setstacksize(&mAttrib, mStackSize);
+		// macOS wants a multiple of the page size.
+		size_t page = (size_t) sysconf(_SC_PAGESIZE);
+		res = pthread_attr_setstacksize(&mAttrib, (mStackSize + page - 1) / page * page);
 		if (res) { fprintf(stderr,"pthread_setstacksize(%u) failed: error=%d %s\n",mStackSize,res,strerror(res)); }
 		assert(!res);
 		//res = pthread_create(&mThread, &mAttrib, &thread_main, p);
@@ -104,10 +106,6 @@ int main(int argc, char **argv)
 {
 	// Note: The Thread library sets the default stack size using pthread_attr_setstacksize
 	memset(outputs,0,sizeof(outputs));
-
-	// Check system limit.
-	printf("System thread limit:"); fflush(stdout);
-	system("cat /proc/sys/kernel/threads-max");
 
 	// Check rlimit.
 	struct rlimit limits;

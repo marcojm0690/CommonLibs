@@ -36,8 +36,13 @@
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <pthread.h>
+#include <pthread/qos.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <time.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
 #endif
 
 
@@ -137,7 +142,6 @@ bool Mutex::trylock(const char *file, unsigned line)
 bool Mutex::timedlock(int msecs) // Wait this long in milli-seconds.
 {
 	Timeval future(msecs);
-	struct timespec timeout = future.timespec();
 #if defined(__APPLE__)
 	// macOS lacks pthread_mutex_timedlock; emulate with trylock polling.
 	while (pthread_mutex_trylock(&mMutex) != 0) {
@@ -147,6 +151,7 @@ bool Mutex::timedlock(int msecs) // Wait this long in milli-seconds.
 	}
 	return true;
 #else
+	struct timespec timeout = future.timespec();
 	return ETIMEDOUT != pthread_mutex_timedlock(&mMutex, &timeout);
 #endif
 }
@@ -355,3 +360,43 @@ void Thread::start2(void *(*task)(void*), void *arg, int stacksize)
 
 
 // vim: ts=4 sw=4
+
+
+bool setRealtimeThread(unsigned periodNs, unsigned computationNs, unsigned constraintNs)
+{
+#if defined(__APPLE__)
+	if (getenv("OPENBTS_NO_REALTIME")) return false;
+	if (computationNs > constraintNs || constraintNs > periodNs || periodNs == 0) {
+		LOG(ALERT) << "invalid real-time thread parameters period=" << periodNs
+		           << " computation=" << computationNs << " constraint=" << constraintNs;
+		return false;
+	}
+	// The policy is expressed in mach absolute time units, not nanoseconds.
+	mach_timebase_info_data_t tb;
+	if (mach_timebase_info(&tb) != KERN_SUCCESS || tb.numer == 0) return false;
+	thread_time_constraint_policy_data_t policy;
+	policy.period = (uint32_t) ((uint64_t) periodNs * tb.denom / tb.numer);
+	policy.computation = (uint32_t) ((uint64_t) computationNs * tb.denom / tb.numer);
+	policy.constraint = (uint32_t) ((uint64_t) constraintNs * tb.denom / tb.numer);
+	policy.preemptible = 1;
+	kern_return_t kr = thread_policy_set(pthread_mach_thread_np(pthread_self()),
+		THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t) &policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+	if (kr != KERN_SUCCESS) {
+		LOG(ALERT) << "could not make this thread real-time: " << mach_error_string(kr);
+		return false;
+	}
+	LOG(INFO) << "thread " << gettid() << " is real-time: period " << periodNs << " ns, computation "
+	          << computationNs << " ns, constraint " << constraintNs << " ns";
+	return true;
+#else
+	(void) periodNs; (void) computationNs; (void) constraintNs;
+	return false;
+#endif
+}
+
+void setInteractiveThread()
+{
+#if defined(__APPLE__)
+	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+}

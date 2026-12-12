@@ -71,6 +71,7 @@ noinst_HEADERS = \
 	BitVector.h \
 	Interthread.h \
 	LinkedLists.h \
+	OpenBTSPaths.h \
 	SelfDetect.h \
 	UnixSignal.h \
 	Exit.h \

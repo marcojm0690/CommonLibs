@@ -319,6 +319,17 @@ bool setRealtimeThread(unsigned periodNs, unsigned computationNs, unsigned const
 	QOS_CLASS_USER_INTERACTIVE. */
 void setInteractiveThread();
 
+/** Lock this process's real memory (heap, stacks, data, text) so macOS will not compress it
+	or write it to swap; a real-time thread otherwise stalls for tens of ms on a page that was.
+	macOS has no mlockall(), so this walks the address space with mlock().
+	@param maxBytes upper bound on what to lock
+	@return the number of bytes locked */
+size_t wireProcessMemory(size_t maxBytes);
+
+/** Wire memory now and again every 10 s, from a background thread, as the heap grows.
+	@param who a string constant for the log. OPENBTS_NO_WIRE disables it. */
+void startMemoryWiring(const char *who);
+
 
 
 

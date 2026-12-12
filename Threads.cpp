@@ -42,6 +42,9 @@
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
+#include <mach/mach_vm.h>
+#include <mach/vm_region.h>
+#include <sys/mman.h>
 
 
 using namespace std;
@@ -379,4 +382,65 @@ bool setRealtimeThread(unsigned periodNs, unsigned computationNs, unsigned const
 void setInteractiveThread()
 {
 	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+}
+
+
+/*
+	macOS has no mlockall(). On a busy Mac the VM compresses and swaps idle pages, and a
+	real-time thread that touches one waits for it to be restored: tens of milliseconds, which
+	is long enough to overrun the radio's receive buffers. So walk our own address space and
+	mlock() the regions that hold real memory (heap, stacks, data, the program's own text),
+	which keeps them resident and uncompressed.
+
+	Not wired: the shared dyld cache (a submap, shared with every process), and regions that
+	are mostly unpopulated reservations, which mlock() would otherwise commit in full.
+*/
+size_t wireProcessMemory(size_t maxBytes)
+{
+	size_t wired = 0;
+	const size_t pagesz = (size_t) getpagesize();
+	mach_vm_address_t addr = 0;
+	natural_t depth = 0;
+	for (;;) {
+		mach_vm_size_t size = 0;
+		vm_region_submap_info_data_64_t info;
+		mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+		if (mach_vm_region_recurse(mach_task_self(), &addr, &size, &depth,
+				(vm_region_recurse_info_t) &info, &count) != KERN_SUCCESS) break;
+		if (info.is_submap) {	// shared region: skip it rather than descend
+			addr += size;
+			continue;
+		}
+		const bool readable = (info.protection & VM_PROT_READ) != 0;
+		const mach_vm_size_t have = ((mach_vm_size_t) info.pages_resident
+			+ info.pages_swapped_out) * pagesz;
+		if (readable && size > 0 && have * 2 >= size && wired + size <= maxBytes) {
+			if (mlock((void *) (uintptr_t) addr, (size_t) size) == 0) wired += (size_t) size;
+		}
+		addr += size;
+	}
+	return wired;
+}
+
+static void *wireMemoryLoop(void *arg)
+{
+	const char *who = (const char *) arg;
+	setInteractiveThread();
+	size_t last = 0;
+	for (;;) {
+		size_t w = wireProcessMemory(512ull << 20);
+		if (w != last) {
+			LOG(NOTICE) << who << ": " << (w >> 10) << " KiB of memory wired (kept out of the compressor and swap)";
+			last = w;
+		}
+		sleep(10);	// the heap grows after start-up; lock the new regions too
+	}
+	return NULL;
+}
+
+void startMemoryWiring(const char *who)
+{
+	if (getenv("OPENBTS_NO_WIRE")) return;
+	static pthread_t th;
+	if (pthread_create(&th, NULL, wireMemoryLoop, (void *) who) == 0) pthread_detach(th);
 }

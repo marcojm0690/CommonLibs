@@ -35,6 +35,7 @@
 #include "Defines.h"
 #include "Threads.h"
 #include "Sockets.h"
+#include <netdb.h>
 #include "Logger.h"
 #include <stdio.h>
 #include <unistd.h>
@@ -74,41 +75,28 @@ bool resolveAddress(struct sockaddr_in *address, const char *host, unsigned shor
 	assert(address);
 	assert(host);
 	// FIXME -- Need to ignore leading/trailing spaces in hostname.
-	struct hostent *hp;
-	int h_errno_local;
-#ifdef HAVE_GETHOSTBYNAME2_R
-	struct hostent hostData;
-	char tmpBuffer[2048];
-
-	// There are different flavors of gethostbyname_r(), but
-	// latest Linux use the following form:
-	if (gethostbyname2_r(host, AF_INET, &hostData, tmpBuffer, sizeof(tmpBuffer), &hp, &h_errno_local)!=0) {
-		LOG(WARNING) << "gethostbyname2_r() failed for " << host << ", " << hstrerror(h_errno_local);
-		//CERR("WARNING -- gethostbyname2_r() failed for " << host << ", " << hstrerror(h_errno_local));
+	// Numeric addresses (nearly every call: the transceiver and SIP peers are on 127.0.0.1)
+	// need no resolver.
+	if (inet_pton(AF_INET, host, &address->sin_addr) == 1) {
+		address->sin_family = AF_INET;
+		address->sin_port = htons(port);
+		return true;
+	}
+	// getaddrinfo() is thread-safe (gethostbyname() is not) and returns aligned data.
+	struct addrinfo hints;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_DGRAM;
+	struct addrinfo *res = NULL;
+	int rc = getaddrinfo(host, NULL, &hints, &res);
+	if (rc != 0 || res == NULL || res->ai_addr == NULL || res->ai_addr->sa_family != AF_INET) {
+		LOG(WARNING) << "getaddrinfo() failed for " << host << ", " << gai_strerror(rc);
+		if (res) freeaddrinfo(res);
 		return false;
 	}
-#else
-	static Mutex sGethostbynameMutex;
-	// gethostbyname() is NOT thread-safe, so we should use a mutex here.
-	// Ideally it should be a global mutex for all non thread-safe socket
-	// operations and it should protect access to variables such as
-	// global h_errno.
-	sGethostbynameMutex.lock();
-	hp = gethostbyname(host);
-	h_errno_local = h_errno;
-	sGethostbynameMutex.unlock();
-#endif
- 	if (hp==NULL) {
-		LOG(WARNING) << "gethostbyname() failed for " << host << ", " << hstrerror(h_errno_local);
-		return false;
-	}
-	if (hp->h_addrtype != AF_INET) {
-		LOG(WARNING) << "gethostbyname() resolved " << host << " to something other then AF_INET";
- 		return false;
- 	}
-	address->sin_family = hp->h_addrtype;		// Above guarantees it is AF_INET
-	assert(sizeof(address->sin_addr) == hp->h_length);
-	memcpy(&(address->sin_addr), hp->h_addr_list[0], hp->h_length);
+	address->sin_family = AF_INET;
+	address->sin_addr = ((struct sockaddr_in *) res->ai_addr)->sin_addr;
+	freeaddrinfo(res);
 	address->sin_port = htons(port);
 	return true;
 }

@@ -23,6 +23,8 @@
 
 */
 
+#include <signal.h>
+#include <errno.h>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -52,6 +54,20 @@ static void sigfcn(int sig)
     gSelf.Exit(sig);
 }
 
+// True if the pid file names a process that no longer exists (left behind by a
+// crash, kill -9 or _exit); such a file must not stop the program from starting.
+static bool pidFileStale(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (f == NULL) return false;
+    int pid = 0;
+    int n = fscanf(f, "%d", &pid);
+    fclose(f);
+    if (n != 1 || pid <= 0) return true;	// unreadable content: not a live owner
+    if (kill((pid_t)pid, 0) == 0 || errno != ESRCH) return false;	// alive (or not ours to signal)
+    return true;
+}
+
 void SelfDetect::RegisterProgram(const char *argv0)
 {
     const char *p = strrchr((char*)argv0,'/');
@@ -67,6 +83,11 @@ void SelfDetect::RegisterProgram(const char *argv0)
 
     // first, verify we aren't already running.
     struct stat stbuf;
+    if (stat(buf, &stbuf) >= 0 && pidFileStale(buf))
+    {
+	LOG(NOTICE) << "*** Removing stale pid file " << buf;
+	unlink(buf);
+    }
     if (stat(buf, &stbuf) >= 0)
     {
 	LOG(CRIT) << "*** An instance of " << p << " is already running. ";
@@ -81,6 +102,11 @@ void SelfDetect::RegisterProgram(const char *argv0)
         // Fall back to current working directory for non-root/macOS environments.
         LOG(NOTICE) << "*** Unable to create " << buf << ": " << strerror(errno) << ", falling back to " << fallback;
         snprintf(buf, sizeof(buf)-1, "%s", fallback);
+        if (stat(buf, &stbuf) >= 0 && pidFileStale(buf))
+        {
+            LOG(NOTICE) << "*** Removing stale pid file " << buf;
+            unlink(buf);
+        }
         if (stat(buf, &stbuf) >= 0)
         {
             LOG(CRIT) << "*** An instance of " << p << " may already be running (pid file exists): " << buf << " exiting...";

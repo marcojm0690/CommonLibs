@@ -30,7 +30,9 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__linux__)
 #include <google/coredumper.h>
+#endif
 
 #include "UnixSignal.h"
 #include "Logger.h"
@@ -58,23 +60,36 @@ void UnixSignal::Handler(int sig)
     switch(sig)
     {
     case SIGQUIT: case SIGILL: case SIGABRT: case SIGFPE: case SIGSEGV:
-    case SIGBUS: case SIGSYS: case SIGTRAP: case SIGXCPU: case SIGXFSZ:
+    case SIGBUS:
+#ifdef SIGSYS
+    case SIGSYS:
+#endif
+#ifdef SIGTRAP
+    case SIGTRAP:
+#endif
+#ifdef SIGXCPU
+    case SIGXCPU:
+#endif
+#ifdef SIGXFSZ
+    case SIGXFSZ:
+#endif
 	{
 	    char buf[BUFSIZ];
 	    if (mAddPid)
 		snprintf(buf, sizeof(buf)-1, "%s.%d", mCoreFile.c_str(), getpid());
 	    else
 		snprintf(buf, sizeof(buf)-1, "%s", mCoreFile.c_str());
+#if defined(__linux__)
 	    WriteCoreDump(buf);
 
 	    // and save the files if needed
 	    if (mSaveFiles)
 	    {
-	    	char buf[BUFSIZ];
+	    	char buf2[BUFSIZ];
 		std::string s;
 		std::string p;
-		sprintf(buf, "%d", getpid());
-		p = buf;
+		sprintf(buf2, "%d", getpid());
+		p = buf2;
 		s  = "rm -rf /tmp/staging." ; s += p; s += "/ ; ";
 		s += "mkdir /tmp/staging." ; s += p; s += "/ ; ";
 		s += "cp --parents /etc/issue /tmp/staging." ; s += p; s += "/ ; ";
@@ -90,6 +105,12 @@ void UnixSignal::Handler(int sig)
 		printf("Running '%s'\n", s.c_str());
 		system(s.c_str());
 	    }
+#else
+	    (void)buf;
+	    if (mSaveFiles) {
+		printf("Core/proc file capture not supported on this platform\n");
+	    }
+#endif
 	}
 	break;
     default:

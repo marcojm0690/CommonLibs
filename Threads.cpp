@@ -32,6 +32,13 @@
 #include "Timeval.h"
 #include "Logger.h"
 #include <errno.h>
+#include <limits.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <stdint.h>
+#include <time.h>
+#endif
 
 
 using namespace std;
@@ -39,7 +46,13 @@ using namespace std;
 int gMutexLogLevel = LOG_INFO;	// The mutexes cannot call gConfig or gGetLoggingLevel so we have to get the log level indirectly.
 
 #if !defined(gettid)
-# define gettid() syscall(SYS_gettid)
+# if defined(__linux__)
+#  define gettid() syscall(SYS_gettid)
+# elif defined(__APPLE__)
+inline long gettid() { uint64_t tid = 0; pthread_threadid_np(NULL, &tid); return (long)tid; }
+# else
+#  define gettid() 0L
+# endif
 #endif // !defined(gettid)
 
 #define LOCKLOG(level,fmt,...) \
@@ -125,7 +138,17 @@ bool Mutex::timedlock(int msecs) // Wait this long in milli-seconds.
 {
 	Timeval future(msecs);
 	struct timespec timeout = future.timespec();
+#if defined(__APPLE__)
+	// macOS lacks pthread_mutex_timedlock; emulate with trylock polling.
+	while (pthread_mutex_trylock(&mMutex) != 0) {
+		if (future.passed()) return false;
+		struct timespec ts; ts.tv_sec = 0; ts.tv_nsec = 1000000; // 1ms
+		nanosleep(&ts, NULL);
+	}
+	return true;
+#else
 	return ETIMEDOUT != pthread_mutex_timedlock(&mMutex, &timeout);
+#endif
 }
 
 // There is a chance here that the mLockerFile&mLockerLine
@@ -299,7 +322,20 @@ void Thread::start(void *(*task)(void*), void *arg)
 	// (pat) Moved initialization to constructor to avoid crash in destructor.
 	//res = pthread_attr_init(&mAttrib);
 	//assert(!res);
-	res = pthread_attr_setstacksize(&mAttrib, mStackSize);
+	// macOS requires the stack size to be >= PTHREAD_STACK_MIN and a multiple
+	// of the page size; callers pass odd sizes like 8000*sizeof(void*).
+	size_t stackSize = mStackSize;
+	if (stackSize < (size_t)PTHREAD_STACK_MIN)
+		stackSize = (size_t)PTHREAD_STACK_MIN;
+	long pageSize = sysconf(_SC_PAGESIZE);
+	if (pageSize <= 0)
+		pageSize = 4096;
+	stackSize = ((stackSize + (size_t)pageSize - 1) / (size_t)pageSize) * (size_t)pageSize;
+	res = pthread_attr_setstacksize(&mAttrib, stackSize);
+	if (res) {
+		LOG(ALERT) << "pthread_attr_setstacksize failed for " << stackSize
+		           << " bytes, error:" << strerror(res);
+	}
 	assert(!res);
         struct wrapArgs *p = new wrapArgs;
         p->task = task;

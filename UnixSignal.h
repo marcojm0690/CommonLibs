@@ -21,6 +21,12 @@
 #include <sys/types.h>
 #include <signal.h>
 
+#ifndef __linux__
+// sighandler_t is a glibc extension; other libc's (e.g. macOS's) don't
+// declare it even though signal(2) itself is POSIX.
+typedef void (*sighandler_t)(int);
+#endif
+
 #include "Threads.h"
 
 /** A C++ wrapper for managing unix signals. */

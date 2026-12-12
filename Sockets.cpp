@@ -208,7 +208,13 @@ int DatagramSocket::read(char* buffer)
 	socklen_t temp_len = sizeof(mSource);
 	int length = recvfrom(mSocketFD, (void*)buffer, MAX_UDP_LENGTH, 0,
 	    (struct sockaddr*)&mSource,&temp_len);
-	if ((length==-1) && (errno!=EAGAIN)) {
+	// The transceiver closes its sockets while service threads may still be
+	// blocked here during shutdown.  Treat a closed descriptor as "no message"
+	// (like EAGAIN) instead of throwing an uncaught SocketError in that thread.
+	if ((length==-1) && ((errno==EAGAIN) || (errno==EBADF))) {
+		return -1;
+	}
+	if (length==-1) {
 		perror("DatagramSocket::read() failed");
 		devassert(0);
 		throw SocketError();
@@ -286,7 +292,7 @@ void UDPSocket::open(unsigned short localPort)
 	address.sin_family = AF_INET;
 	address.sin_addr.s_addr = INADDR_ANY;
 	address.sin_port = htons(localPort);
-	if (bind(mSocketFD,(struct sockaddr*)&address,length)<0) {
+	if (::bind(mSocketFD,(struct sockaddr*)&address,length)<0) {
 		char buf[100];
 		sprintf(buf,"bind(port %d) failed",localPort);
 		perror(buf);
@@ -339,7 +345,7 @@ void UDDSocket::open(const char* localPath)
 	address.sun_family = AF_UNIX;
 	strcpy(address.sun_path,localPath);
 	unlink(localPath);
-	if (bind(mSocketFD,(struct sockaddr*)&address,length)<0) {
+	if (::bind(mSocketFD,(struct sockaddr*)&address,length)<0) {
 		char buf[1100];
 		sprintf(buf,"bind(path %s) failed",localPath);
 		perror(buf);

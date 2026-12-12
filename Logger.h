@@ -43,13 +43,24 @@
 #include <map>
 #include <string>
 #include <assert.h>
+#if defined(__linux__)
 #include <sys/syscall.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
+#include <stdint.h>
+#endif
 // We cannot include Utils.h because it includes Logger.h, so just declare timestr() here.
 // If timestr decl is changed G++ will whine when Utils.h is included.
 namespace Utils { const std::string timestr(); };
 
 #if !defined(gettid2)
-# define gettid2() syscall(SYS_gettid)
+# if defined(__linux__)
+#  define gettid2() syscall(SYS_gettid)
+# elif defined(__APPLE__)
+inline long gettid2() { uint64_t tid = 0; pthread_threadid_np(NULL, &tid); return (long)tid; }
+# else
+#  define gettid2() 0L
+# endif
 #endif // !defined(gettid2)
 
 extern pid_t gPid;

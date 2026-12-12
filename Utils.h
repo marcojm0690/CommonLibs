@@ -27,7 +27,21 @@
 
 
 namespace Utils {
-using namespace std;
+// NOTE: this used to be "using namespace std;", but since this header ends
+// with "using namespace Utils;" at global scope (see below), that blanket
+// import got transitively re-exported into every translation unit that
+// includes this header -- i.e. it was equivalent to a global
+// "using namespace std;". That silently collides with this codebase's own
+// same-named types (e.g. Complex.h's "typedef Complex<float> complex;" vs.
+// std::complex, or CommonLibs/Sockets.cpp's POSIX bind() vs. std::bind),
+// making ordinary unqualified uses of those names ambiguous. Only import
+// the specific std:: names this header's own declarations actually use
+// bare, below.
+using std::string;
+using std::vector;
+using std::ostream;
+using std::istream;
+using std::ostringstream;
 
 extern double timef();					// high resolution time
 // We dont use a default arg here timestr(unsigned fieldwidth=12) because g++ complains about duplicate decl in Logger.h

@@ -58,7 +58,11 @@ void SelfDetect::RegisterProgram(const char *argv0)
 	if (p == NULL) { p = argv0; }
 
     char buf[100];
+    char fallback[100];
     snprintf(buf, sizeof(buf)-1, "/var/run/%s.pid", p);
+    // p includes the leading '/', so prefix "." to keep the fallback relative
+    // to the process working directory (e.g. "./OpenBTS.pid"), never "/OpenBTS.pid".
+    snprintf(fallback, sizeof(fallback)-1, ".%s.pid", p);
     LOG(NOTICE) << "*** Registering program " << argv0 << " to " << buf;
 
     // first, verify we aren't already running.
@@ -69,8 +73,21 @@ void SelfDetect::RegisterProgram(const char *argv0)
 	LOG(CRIT) << "*** If this is not the case, deleting this file will allow " << p << " to start: " << buf << " exiting...";
 	Exit::exit(Exit::DETECTFILE);
     }
+    // If /var/run pid exists as fallback (e.g. previous non-root run), do not block; prefer writable path.
     
     FILE *fp = fopen(buf, "w");
+    if (fp == NULL)
+    {
+        // Fall back to current working directory for non-root/macOS environments.
+        LOG(NOTICE) << "*** Unable to create " << buf << ": " << strerror(errno) << ", falling back to " << fallback;
+        snprintf(buf, sizeof(buf)-1, "%s", fallback);
+        if (stat(buf, &stbuf) >= 0)
+        {
+            LOG(CRIT) << "*** An instance of " << p << " may already be running (pid file exists): " << buf << " exiting...";
+            Exit::exit(Exit::DETECTFILE);
+        }
+        fp = fopen(buf, "w");
+    }
     if (fp == NULL)
     {
     	LOG(CRIT) << "*** Unable to create " << buf << ": " << strerror(errno) << " exiting...";
